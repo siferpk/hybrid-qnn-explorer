@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Hybrid QNN Explorer</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --text: #1c1c1a; --muted: #6b6b66;
+    --border: #e2e2dd; --accent: #5b4bdb; --accent2: #e0833a; --ok: #1f9d63; --bad: #c9473a;
+    color-scheme: light;
+    box-sizing: border-box;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #16161a; --card: #1f1f25; --text: #ececf0; --muted: #9a9aa5;
+      --border: #32323b; --accent: #8f82ff; --accent2: #f0a05f; --ok: #4cc58b; --bad: #ef7b6f;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #16161a; --card: #1f1f25; --text: #ececf0; --muted: #9a9aa5;
+    --border: #32323b; --accent: #8f82ff; --accent2: #f0a05f; --ok: #4cc58b; --bad: #ef7b6f;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, Segoe UI, sans-serif; padding: 16px; }
+  main { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 1.35rem; margin: 0 0 4px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  p.sub { color: var(--muted); margin: 0 0 16px; }
+  section { background: var(--card); border: 1px solid var(--border);
+            border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 18px; }
+  label { display: block; font-size: 0.85rem; color: var(--muted); }
+  label span.v { float: right; color: var(--text); font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  input[type=number] { width: 100%; padding: 6px 8px; border-radius: 8px; color: var(--text);
+                       border: 1px solid var(--border); background: var(--bg); }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px;
+           padding: 8px 14px; font: inherit; cursor: pointer; margin: 12px 8px 0 0; }
+  button.alt { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .row { display: grid; grid-template-columns: 54px 1fr 64px; align-items: center; gap: 8px; margin: 6px 0; }
+  .row .name { font-size: 0.85rem; color: var(--muted); font-family: ui-monospace, monospace; }
+  .track { position: relative; height: 16px; background: var(--bg); border-radius: 8px;
+           border: 1px solid var(--border); overflow: hidden; }
+  .track .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--border); }
+  .bar { position: absolute; top: 2px; height: 5px; border-radius: 3px; }
+  .bar.exact { background: var(--accent); top: 2px; }
+  .bar.samp  { background: var(--accent2); top: 8px; }
+  .val { font-size: 0.8rem; text-align: right; font-variant-numeric: tabular-nums; }
+  .legend { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin: 0 4px 0 10px; }
+  .dot:first-child { margin-left: 0; }
+  .pbar { height: 12px; background: var(--bg); border-radius: 6px; border: 1px solid var(--border);
+          position: relative; overflow: hidden; }
+  .pbar i { position: absolute; left: 0; top: 0; bottom: 0; }
+  .pbar i.e { background: var(--accent); opacity: 0.85; height: 6px; }
+  .pbar i.s { background: var(--accent2); opacity: 0.9; top: 6px; height: 6px; }
+  pre { margin: 0; font: 12px/1.45 ui-monospace, monospace; overflow-x: auto; color: var(--muted); }
+  .badge { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 0.85rem; }
+  .badge.on { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .badge.off { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+  .stat { display: flex; justify-content: space-between; margin-top: 10px; font-size: 0.9rem; }
+  .note { font-size: 0.8rem; color: var(--muted); margin-top: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hybrid QNN Explorer</h1>
+  <p class="sub">An in-browser simulation of the variational circuit and the entropy gate from the Python model.</p>
+
+  <section>
+    <h2>Circuit</h2>
+    <div class="grid">
+      <label>Qubits <span class="v" id="vN"></span><input type="range" id="n" min="1" max="8" value="4"></label>
+      <label>Depth <span class="v" id="vD"></span><input type="range" id="d" min="1" max="6" value="3"></label>
+      <label>Angle scale <span class="v" id="vS"></span><input type="range" id="s" min="0.1" max="3" step="0.05" value="1"></label>
+      <label>Shots <span class="v" id="vSh"></span><input type="range" id="sh" min="5" max="14" value="10"></label>
+      <label>Readout error <span class="v" id="vR"></span><input type="range" id="r" min="0" max="0.2" step="0.005" value="0.02"></label>
+      <label>Seed<input type="number" id="seed" value="42"></label>
+    </div>
+    <button id="rand">Randomize angles</button>
+    <button id="resample" class="alt">Resample shots</button>
+  </section>
+
+  <section>
+    <h2>Per-qubit ⟨Z⟩</h2>
+    <div id="zrows"></div>
+    <div class="legend"><span class="dot" style="background:var(--accent)"></span>exact (ideal)
+      <span class="dot" style="background:var(--accent2)"></span>sampled (shots + readout error)</div>
+    <div class="note">These are the n_qubits features fed back into the classical network. Angles are π·tanh(scale·z), mirroring the model's angle projection.</div>
+  </section>
+
+  <section>
+    <h2>Outcome distribution</h2>
+    <div id="prows"></div>
+    <div class="note" id="pnote"></div>
+  </section>
+
+  <section>
+    <h2>Entropy gate</h2>
+    <div class="grid">
+      <label>Hidden activation spread <span class="v" id="vSp"></span><input type="range" id="sp" min="0" max="4" step="0.05" value="1"></label>
+      <label>Threshold (normalized) <span class="v" id="vTh"></span><input type="range" id="th" min="0" max="1" step="0.01" value="0.2"></label>
+    </div>
+    <div class="stat"><span>Normalized entropy</span><b id="ent"></b></div>
+    <div class="stat"><span>Quantum branch</span><span id="gate" class="badge"></span></div>
+    <div class="note">Softmax over 128 simulated hidden units, divided by ln(128). Low spread gives a near-uniform softmax (entropy near 1, gate fires). High spread concentrates it (entropy low, gate stays off).</div>
+  </section>
+
+  <section>
+    <h2>Circuit layout</h2>
+    <pre id="layout"></pre>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// --- seeded RNG ---
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+function gauss(r) {
+  let u = 0; while (u === 0) u = r();
+  return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * r());
+}
+
+// --- state ---
+let rawAngles = [], hiddenRaw = [], seedOffset = 0, shotSeed = 0;
+
+function regen() {
+  const r = mulberry32(+$('seed').value + seedOffset * 7919);
+  rawAngles = Array.from({ length: 3 * 8 * 6 }, () => gauss(r));
+  hiddenRaw = Array.from({ length: 128 }, () => gauss(r));
+}
+
+// --- statevector simulator (little-endian: qubit q = bit q of index) ---
+function simulate(n, depth, angles) {
+  const N = 1 << n, re = new Float64Array(N), im = new Float64Array(N);
+  re[0] = 1;
+  const apply = (q, m) => {
+    const bit = 1 << q;
+    for (let i = 0; i < N; i++) {
+      if (i & bit) continue;
+      const j = i | bit;
+      const ar = re[i], ai = im[i], br = re[j], bi = im[j];
+      re[i] = m[0]*ar - m[1]*ai + m[2]*br - m[3]*bi;
+      im[i] = m[0]*ai + m[1]*ar + m[2]*bi + m[3]*br;
+      re[j] = m[4]*ar - m[5]*ai + m[6]*br - m[7]*bi;
+      im[j] = m[4]*ai + m[5]*ar + m[6]*bi + m[7]*br;
+    }
+  };
+  const cz = (a, b) => {
+    const ma = 1 << a, mb = 1 << b;
+    for (let i = 0; i < N; i++) if ((i & ma) && (i & mb)) { re[i] = -re[i]; im[i] = -im[i]; }
+  };
+  let idx = 0;
+  const pairsPerLayer = [];
+  for (let layer = 0; layer < depth; layer++) {
+    for (let q = 0; q < n; q++) {
+      let t = angles[idx++], c = Math.cos(t / 2), s = Math.sin(t / 2);
+      apply(q, [c, 0, 0, -s, 0, -s, c, 0]);            // RX
+      t = angles[idx++]; c = Math.cos(t / 2); s = Math.sin(t / 2);
+      apply(q, [c, 0, -s, 0, s, 0, c, 0]);             // RY
+      t = angles[idx++]; c = Math.cos(t / 2); s = Math.sin(t / 2);
+      apply(q, [c, -s, 0, 0, 0, 0, c, s]);             // RZ
+    }
+    const pairs = [];
+    if (n > 1) {
+      const shift = layer % (n - 1) + 1, seen = new Set();
+      for (let q = 0; q < n; q++) {
+        const a = Math.min(q, (q + shift) % n), b = Math.max(q, (q + shift) % n);
+        const key = a + ',' + b;
+        if (!seen.has(key)) { seen.add(key); pairs.push([a, b]); }
+      }
+      pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+      pairs.forEach(([a, b]) => cz(a, b));
+    }
+    pairsPerLayer.push(pairs);
+  }
+  const probs = new Float64Array(N);
+  for (let i = 0; i < N; i++) probs[i] = re[i] * re[i] + im[i] * im[i];
+  return { probs, pairsPerLayer };
+}
+
+function zFromProbs(probs, n) {
+  const z = new Array(n).fill(0);
+  for (let i = 0; i < probs.length; i++)
+    for (let q = 0; q < n; q++) z[q] += (i >> q & 1) ? -probs[i] : probs[i];
+  return z;
+}
+
+function sample(probs, n, shots, pErr, rng) {
+  const N = probs.length, cum = new Float64Array(N);
+  let acc = 0;
+  for (let i = 0; i < N; i++) { acc += probs[i]; cum[i] = acc; }
+  const counts = new Float64Array(N), z = new Array(n).fill(0);
+  for (let k = 0; k < shots; k++) {
+    const u = rng() * acc;
+    let lo = 0, hi = N - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (cum[mid] < u) lo = mid + 1; else hi = mid; }
+    let out = lo;
+    for (let q = 0; q < n; q++) if (rng() < pErr) out ^= (1 << q);
+    counts[out]++;
+    for (let q = 0; q < n; q++) z[q] += (out >> q & 1) ? -1 : 1;
+  }
+  return { counts: Array.from(counts, c => c / shots), z: z.map(v => v / shots) };
+}
+
+// --- rendering ---
+function zRow(q, exact, samp) {
+  const bar = (v, cls) => {
+    const w = Math.abs(v) * 50;
+    const left = v >= 0 ? 50 : 50 - w;
+    return `<div class="bar ${cls}" style="left:${left}%;width:${w}%"></div>`;
+  };
+  return `<div class="row"><div class="name">q${q}</div>
+    <div class="track"><div class="mid"></div>${bar(exact, 'exact')}${bar(samp, 'samp')}</div>
+    <div class="val">${exact.toFixed(2)} / ${samp.toFixed(2)}</div></div>`;
+}
+
+function update() {
+  const n = +$('n').value, d = +$('d').value, scale = +$('s').value;
+  const shots = 2 ** +$('sh').value, pErr = +$('r').value;
+  $('vN').textContent = n; $('vD').textContent = d; $('vS').textContent = scale.toFixed(2);
+  $('vSh').textContent = shots; $('vR').textContent = pErr.toFixed(3);
+
+  const angles = rawAngles.slice(0, 3 * n * d).map(g => Math.PI * Math.tanh(scale * g));
+  const { probs, pairsPerLayer } = simulate(n, d, angles);
+  const zExact = zFromProbs(probs, n);
+  const rng = mulberry32(+$('seed').value + 1000 + shotSeed);
+  const { counts, z: zSamp } = sample(probs, n, shots, pErr, rng);
+
+  $('zrows').innerHTML = zExact.map((e, q) => zRow(q, e, zSamp[q])).join('');
+
+  // outcome distribution: top 12 by exact probability
+  const order = Array.from(probs.keys()).sort((a, b) => probs[b] - probs[a]).slice(0, 12);
+  const maxP = Math.max(...order.map(i => Math.max(probs[i], counts[i])), 1e-9);
+  $('prows').innerHTML = order.map(i => {
+    const label = i.toString(2).padStart(n, '0');
+    return `<div class="row"><div class="name">${label}</div>
+      <div class="pbar"><i class="e" style="width:${probs[i] / maxP * 100}%"></i>
+      <i class="s" style="width:${counts[i] / maxP * 100}%"></i></div>
+      <div class="val">${(probs[i] * 100).toFixed(1)}%</div></div>`;
+  }).join('');
+  $('pnote').textContent = `Top ${order.length} of ${1 << n} outcomes. Bitstrings are written q${n - 1}…q0 (Qiskit order).`;
+
+  // circuit layout
+  let txt = '';
+  for (let l = 0; l < d; l++) {
+    const p = pairsPerLayer[l].map(([a, b]) => `CZ(${a},${b})`).join(' ') || '(none)';
+    txt += `layer ${l + 1}: RX·RY·RZ on q0..q${n - 1}  →  ${p}\n`;
+  }
+  txt += `parameters: ${3 * n * d}   measured: all ${n} qubits`;
+  $('layout').textContent = txt;
+
+  // entropy gate
+  const spread = +$('sp').value, thr = +$('th').value;
+  $('vSp').textContent = spread.toFixed(2); $('vTh').textContent = thr.toFixed(2);
+  const h = hiddenRaw.map(g => g * spread), mx = Math.max(...h);
+  const ex = h.map(v => Math.exp(v - mx)), sum = ex.reduce((a, b) => a + b, 0);
+  let H = 0;
+  for (const e of ex) { const p = e / sum; if (p > 0) H -= p * Math.log(p); }
+  const norm = H / Math.log(h.length);
+  $('ent').textContent = norm.toFixed(3);
+  const on = norm > thr;
+  $('gate').textContent = on ? 'fires' : 'skipped';
+  $('gate').className = 'badge ' + (on ? 'on' : 'off');
+}
+
+// --- events ---
+['n', 'd', 's', 'sh', 'r', 'sp', 'th'].forEach(id => $(id).addEventListener('input', update));
+$('seed').addEventListener('input', () => { regen(); update(); });
+$('rand').addEventListener('click', () => { seedOffset++; regen(); update(); });
+$('resample').addEventListener('click', () => { shotSeed++; update(); });
+
+regen(); update();
+</script>
+
+<!-- FALCONHUB-V2 -->
+<style>#fh2{position:fixed;right:10px;bottom:10px;z-index:99999;background:rgba(12,14,20,.92);color:#e8ecf4;border:1px solid #4a5568;border-radius:10px;padding:8px 10px;font:12px system-ui,sans-serif;max-width:320px;box-shadow:0 4px 18px rgba(0,0,0,.4)}
+#fh2 b{display:block;margin-bottom:4px}#fh2 button,#fh2 select,#fh2 input{margin:2px;padding:4px 7px;border-radius:6px;border:1px solid #718096;background:#1a202c;color:#e8ecf4;font:12px system-ui}
+#fh2 button:focus-visible,#fh2 input:focus-visible,#fh2 select:focus-visible{outline:2px solid #90cdf4;outline-offset:1px}
+#fh2 .fh2note{opacity:.85;margin-top:4px;white-space:pre-wrap;max-height:120px;overflow:auto}
+#fh2banner{position:relative;z-index:99998;background:#744210;color:#fff7e0;padding:8px 14px;font:600 13px system-ui,sans-serif;text-align:center}
+@media (prefers-reduced-motion:reduce){#fh2 *,#fh2banner{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+<script>
+(function(){'use strict';
+var fh2SeedVal=null;
+function fh2Dl(name,content,type){var b=new Blob([content],{type:type||'application/json'});var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;a.click();setTimeout(function(){URL.revokeObjectURL(a.href)},2000);}
+function fh2Inputs(){var o={};document.querySelectorAll('input[id],select[id],textarea[id]').forEach(function(el){if(el.closest('#fh2'))return;o[el.id]=(el.type==='checkbox'||el.type==='radio')?el.checked:el.value;});return o;}
+function fh2ApplyInputs(o){if(!o||typeof o!=='object')throw new Error('inputs must be an object');Object.keys(o).forEach(function(id){var el=document.getElementById(id);if(!el||el.closest('#fh2'))return;var v=o[id];if(typeof v!=='string'&&typeof v!=='number'&&typeof v!=='boolean')return;if(el.type==='checkbox'||el.type==='radio')el.checked=!!v;else el.value=v;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));});}
+function fh2Metrics(){var o={};document.querySelectorAll('[id]').forEach(function(el){if(el.closest('#fh2')||el.children.length>3)return;var t=(el.textContent||'').trim();if(t&&t.length<=200)o[el.id]=t;});return o;}
+function fh2Base(tool,extra){var d={schema:'falconhub-v2',tool:tool,version:'2.0.0-falconhub.1',exportedAt:new Date().toISOString(),seed:fh2SeedVal,inputs:fh2Inputs(),metricsText:fh2Metrics()};if(extra)Object.keys(extra).forEach(function(k){d[k]=extra[k]});return d;}
+function fh2JSON(tool,extra){fh2Dl(tool+'-v2.json',JSON.stringify(fh2Base(tool,extra),null,2));}
+function fh2CSV(tool,rows){if(!rows||!rows.length){fh2Note('No rows to export yet.');return;}var keys=Object.keys(rows[0]);var esc=function(v){v=v==null?'':String(v);return /[",\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};fh2Dl(tool+'-v2.csv',[keys.join(',')].concat(rows.map(function(r){return keys.map(function(k){return esc(r[k])}).join(',')})).join('\n'),'text/csv');}
+function fh2Import(cb){var i=document.createElement('input');i.type='file';i.accept='application/json,.json';i.onchange=function(){var f=i.files[0];if(!f)return;f.text().then(function(t){var d;try{d=JSON.parse(t)}catch(e){fh2Note('Import failed: not valid JSON.');return;}if(!d||typeof d!=='object'||d.schema!=='falconhub-v2'){fh2Note('Import failed: missing falconhub-v2 schema.');return;}try{cb(d);fh2Note('Imported OK.');}catch(e){fh2Note('Import failed: '+e.message);}});};i.click();}
+function fh2Seed(n){n=+n;if(!isFinite(n))throw new Error('seed must be a number');fh2SeedVal=n>>>0;var a=fh2SeedVal;Math.random=function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};fh2Note('Seed '+fh2SeedVal+' installed for Math.random. Reset/restart the lab to reproduce a run.');return fh2SeedVal;}
+var fh2Panel=document.createElement('div');fh2Panel.id='fh2';fh2Panel.setAttribute('role','region');fh2Panel.setAttribute('aria-label','FalconHub v2 tools');
+fh2Panel.innerHTML='<b>FalconHub v2 · Hybrid QNN Explorer</b><div id="fh2btns"></div><div class="fh2note" id="fh2note" aria-live="polite"></div>';
+document.body.appendChild(fh2Panel);
+var fh2BannerText='Classical simulation, not quantum hardware: exact statevector simulation of a small circuit on your CPU. No quantum advantage is claimed.';
+if(fh2BannerText){var bn=document.createElement('div');bn.id='fh2banner';bn.setAttribute('role','note');bn.textContent=fh2BannerText;document.body.insertBefore(bn,document.body.firstChild);}
+function fh2Note(s){document.getElementById('fh2note').textContent=s;}
+function fh2Add(label,fn){var b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=function(){try{fn()}catch(e){fh2Note('Error: '+e.message)}};document.getElementById('fh2btns').appendChild(b);return b;}
+function fh2SeedUI(apply){var i=document.createElement('input');i.type='number';i.placeholder='seed';i.setAttribute('aria-label','Seed');i.style.width='80px';document.getElementById('fh2btns').appendChild(i);fh2Add('Apply seed',function(){if(apply)apply(i.value);else fh2Seed(i.value);});return i;}
+
+(function(){var q=new URLSearchParams(location.search).get('seed');if(q!==null&&isFinite(+q)){var el=document.getElementById('seed');el.value=q;el.dispatchEvent(new Event('input',{bubbles:true}));fh2Note('Seed '+q+' loaded from URL.');}})();
+fh2Add('Copy seed URL',function(){var u=new URL(location.href);u.searchParams.set('seed',document.getElementById('seed').value);history.replaceState(null,'',u);if(navigator.clipboard)navigator.clipboard.writeText(u.href);fh2Note('Seed URL: '+u.href);});
+function fh2QNN(){var n=+document.getElementById('n').value,d=+document.getElementById('d').value,scale=+document.getElementById('s').value;var angles=rawAngles.slice(0,3*n*d).map(function(g){return Math.PI*Math.tanh(scale*g)});var sim=simulate(n,d,angles);return{n:n,depth:d,scale:scale,seed:+document.getElementById('seed').value,angles:angles,probabilities:Array.from(sim.probs),expectationZ:zFromProbs(sim.probs,n)};}
+fh2Add('Export angles/probs JSON',function(){fh2JSON('hybrid-qnn',fh2QNN());});
+fh2Add('Export probs CSV',function(){var q=fh2QNN();fh2CSV('hybrid-qnn-probs',q.probabilities.map(function(p,i){return{outcome:i.toString(2).padStart(q.n,'0'),probability:p}}));});
+
+})();
+</script>
+<!-- /FALCONHUB-V2 -->
+</body>
+</html>
